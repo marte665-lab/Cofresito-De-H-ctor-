@@ -1,6 +1,13 @@
 <!doctype html>
+<meta charset="utf-8">
 <meta name="claude:viewport-fit-sides" content="cover">
 <title>Cofrecito de metas</title>
+<meta name="theme-color" content="#18201e">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-title" content="Cofrecito">
+<link rel="manifest" href="manifest.json">
+<link rel="icon" href="icon-192.png" type="image/png">
+<link rel="apple-touch-icon" href="icon-192.png">
 <meta name="claude:search" content="App web para planear ahorros con perfil de usuario (iniciales o foto), botones grandes tipo teclas, modo oscuro, cinco temas, 21 paletas de color, planes con etiquetas de color, planes de ahorro de distintos países para adultos y niños con historias, alcancías y panel de administración.">
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
@@ -978,6 +985,7 @@ function render(){
 }
 (function init(){
   applyStyle();applyFont();
+  if('serviceWorker' in navigator&&/^https?:/.test(location.protocol)) navigator.serviceWorker.register('sw.js').catch(()=>{});
   if(sb) sb.auth.onAuthStateChange((ev,session)=>{
     if(ev==='PASSWORD_RECOVERY'){recoveryMode=true;if(session) sbUser=session.user;go('settings');}
   });
