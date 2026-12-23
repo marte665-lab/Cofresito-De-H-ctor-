@@ -1,10 +1,14 @@
 # Cofresito-De-H-ctor----
 
-App web de planes de ahorro para adultos y niños. Todo corre en el navegador: un solo archivo `index.html`, sin claves ni datos reales.
+App web de planes de ahorro para adultos y niños. Un solo archivo `index.html`.
 
 ## Uso
-Abra `index.html` en el navegador. Los datos se guardan en ese navegador.
+Abra `index.html` en el navegador.
 
-## Pendiente
-- Conectar Supabase para guardar los planes por usuario (con inicio de sesión y seguridad a nivel de fila).
-- Las claves de Supabase no van en este repositorio: se configuran por separado.
+- Sin cuenta: los datos se guardan en ese navegador.
+- Con cuenta: en Ajustes → Cuenta, entre con su correo. Sus planes y alcancías se guardan en Supabase y se ven desde otro dispositivo.
+
+## Base de datos (Supabase)
+Proyecto `hector-domino-rd`, tablas `cofrecito_planes` y `cofrecito_alcancias`. Cada fila pertenece a un usuario, y la seguridad a nivel de fila impide ver o cambiar datos de otros.
+
+La clave que aparece en `index.html` es la clave pública (publishable). Es segura de publicar porque la seguridad la aplica la base de datos, no el código.

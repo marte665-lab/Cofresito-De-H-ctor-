@@ -139,6 +139,7 @@ label{display:grid;gap:6px;font-size:13px;color:var(--muted);margin-bottom:12px}
 <body>
 <div id="app"></div>
 <div id="toast" class="toast" role="status" aria-live="polite" hidden></div>
+<script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2.45.0/dist/umd/supabase.js"></script>
 <script>
 const KEY='cofrecito.v3', OLD_KEY='cofrecito.v2';
 const FREQ={daily:'diario',weekly:'semanal',biweekly:'quincenal',monthly:'mensual'};
@@ -288,8 +289,114 @@ let armedDel=null;     /* plan pendiente de confirmar eliminación */
 let restoreArmed=false, restoreRaw='';
 let draft={name:'',photo:''};
 let toastT;
-function save(){try{localStorage.setItem(KEY,JSON.stringify(state));}catch(e){toast('No pude guardar en este navegador. Tus cambios se perderán al cerrar la página.');}}
+function localSave(){try{localStorage.setItem(KEY,JSON.stringify(state));}catch(e){toast('No pude guardar en este navegador. Tus cambios se perderán al cerrar la página.');}}
+function save(){localSave();if(sbUser)scheduleCloud();}
 function uid(){return Math.random().toString(36).slice(2,9)+Date.now().toString(36);}
+/* ---- Cuenta y nube (Supabase). El navegador sigue siendo el respaldo. ---- */
+const SB_URL='https://hjwbgizabxkpyvlmjnmc.supabase.co';
+const SB_KEY='sb_publishable_01laPCbCEQohmxgoZ9ue8g_Hfy1LdR2';
+const SB_OK=!!(window.supabase&&window.supabase.createClient);
+const sb=SB_OK?window.supabase.createClient(SB_URL,SB_KEY):null;
+let sbUser=null, cloudBusy=false, cloudPending=false, cloudTimer=null, cloudStatus='';
+const UUID_RE=/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
+function newUUID(){
+  if(window.crypto&&crypto.randomUUID) return crypto.randomUUID();
+  return 'xxxxxxxx-xxxx-4xxx-yxxx-xxxxxxxxxxxx'.replace(/[xy]/g,c=>{const r=Math.random()*16|0;return (c==='x'?r:(r&3|8)).toString(16);});
+}
+function traduceError(m){
+  m=String(m||'');
+  if(/Invalid login/i.test(m)) return 'Correo o contraseña incorrectos.';
+  if(/Email not confirmed/i.test(m)) return 'Confirma tu correo antes de entrar. Revisa tu bandeja.';
+  if(/already registered|already been registered/i.test(m)) return 'Ese correo ya tiene cuenta. Entra con tu contraseña.';
+  if(/least 6|at least/i.test(m)) return 'La contraseña debe tener al menos 6 caracteres.';
+  if(/valid email|invalid.*email/i.test(m)) return 'Escribe un correo válido.';
+  return 'No pude completar la acción: '+m;
+}
+function planRow(p){return {id:p.id,name:p.name,freq:p.freq,color:p.color||'verde',start_date:p.start,amounts:p.amounts,paid:p.paid};}
+function bankRow(b){return {id:b.id,name:b.name,balance:b.balance};}
+function stampStatus(msg){cloudStatus=msg+' '+new Date().toLocaleTimeString('es-DO',{hour:'2-digit',minute:'2-digit'});}
+
+async function cloudPull(){
+  if(!sb||!sbUser) return;
+  const [pl,bk]=await Promise.all([
+    sb.from('cofrecito_planes').select('*').order('created_at',{ascending:true}),
+    sb.from('cofrecito_alcancias').select('*').order('created_at',{ascending:true})
+  ]);
+  if(pl.error||bk.error){cloudStatus='No pude leer tus datos de la nube.';return;}
+  if(!pl.data.length&&!bk.data.length&&(state.plans.length||state.banks.length)){
+    await cloudPush();
+    return;
+  }
+  state.plans=pl.data.map(r=>({id:r.id,name:r.name,freq:r.freq,color:r.color,start:r.start_date,amounts:(r.amounts||[]).map(Number),paid:r.paid||[],created:Date.parse(r.created_at)||Date.now()}));
+  state.banks=bk.data.map(r=>({id:r.id,name:r.name,balance:Number(r.balance)||0}));
+  localSave();
+  stampStatus('Sincronizado a las');
+}
+
+async function cloudPush(){
+  if(!sb||!sbUser) return;
+  if(cloudBusy){cloudPending=true;return;}
+  cloudBusy=true;
+  try{
+    let changed=false;
+    state.plans.forEach(p=>{if(!UUID_RE.test(p.id)){p.id=newUUID();changed=true;}});
+    state.banks.forEach(b=>{if(!UUID_RE.test(b.id)){b.id=newUUID();changed=true;}});
+    if(changed) localSave();
+    if(state.plans.length){const {error}=await sb.from('cofrecito_planes').upsert(state.plans.map(planRow));if(error) throw error;}
+    if(state.banks.length){const {error}=await sb.from('cofrecito_alcancias').upsert(state.banks.map(bankRow));if(error) throw error;}
+    const pids=state.plans.map(p=>p.id), bids=state.banks.map(b=>b.id);
+    const dp=pids.length?sb.from('cofrecito_planes').delete().not('id','in','('+pids.join(',')+')'):sb.from('cofrecito_planes').delete().not('id','is',null);
+    const db=bids.length?sb.from('cofrecito_alcancias').delete().not('id','in','('+bids.join(',')+')'):sb.from('cofrecito_alcancias').delete().not('id','is',null);
+    const [r1,r2b]=await Promise.all([dp,db]);
+    if(r1.error) throw r1.error; if(r2b.error) throw r2b.error;
+    stampStatus('Guardado en la nube a las');
+  }catch(e){
+    cloudStatus='No se pudo guardar en la nube. Sus datos siguen en este navegador.';
+  }finally{
+    cloudBusy=false;
+    if(cloudPending){cloudPending=false;cloudPush();}
+  }
+}
+function scheduleCloud(){clearTimeout(cloudTimer);cloudTimer=setTimeout(cloudPush,800);}
+
+async function cuentaEntrar(signup){
+  if(!sb) return note('No hay conexión con la nube. Revisa tu internet y recarga la página.');
+  const email=txt('au-email'), password=document.getElementById('au-pass')?.value||'';
+  if(!email||!password) return note('Escribe tu correo y tu contraseña.');
+  const res=signup?await sb.auth.signUp({email,password}):await sb.auth.signInWithPassword({email,password});
+  if(res.error) return note(traduceError(res.error.message));
+  if(signup&&!res.data.session){render();return note('Revisa tu correo y confirma la cuenta. Luego entra aquí.');}
+  sbUser=res.data.user||res.data.session.user;
+  await cloudPull();render();
+  note('Sesión iniciada. Tus planes se sincronizan con tu cuenta.');
+}
+async function cuentaSalir(){
+  if(sb) await sb.auth.signOut();
+  sbUser=null;cloudStatus='';render();
+  note('Sesión cerrada. Los datos siguen en este navegador.');
+}
+async function cuentaSincronizar(){
+  if(!sbUser) return;
+  await cloudPull();await cloudPush();render();
+  note('Sincronización lista.');
+}
+function cuentaCard(){
+  if(!SB_OK) return `<div class="card"><h3>Cuenta</h3><p class="muted" style="margin:8px 0 0">Sin conexión con la nube. Revisa tu internet y recarga la página. Mientras tanto, tus datos se guardan en este navegador.</p></div>`;
+  if(sbUser) return `<div class="card">
+      <h3>Cuenta</h3>
+      <p style="margin:8px 0 0">Conectado como <strong>${esc(sbUser.email||'')}</strong></p>
+      <p class="muted" style="margin:6px 0 0">${esc(cloudStatus)}</p>
+      <div class="actions"><button onclick="cuentaSincronizar()">Sincronizar ahora</button><button class="ghost" onclick="cuentaSalir()">Cerrar sesión</button></div>
+    </div>`;
+  return `<div class="card">
+      <h3>Cuenta</h3>
+      <p class="muted" style="margin:8px 0 0">Entra con tu correo para guardar tus planes en la nube y verlos desde otro dispositivo.</p>
+      <label style="margin-top:12px">Correo<input id="au-email" type="email" autocomplete="email" placeholder="tu@correo.com"></label>
+      <label>Contraseña<input id="au-pass" type="password" autocomplete="current-password" placeholder="Mínimo 6 caracteres"></label>
+      <div class="actions"><button onclick="cuentaEntrar(false)">Entrar</button><button class="ghost" onclick="cuentaEntrar(true)">Crear cuenta</button></div>
+    </div>`;
+}
+
 function r2(n){return Math.round(n*100)/100;}
 function esc(s){return String(s).replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));}
 function money(n){return state.settings.currency+' '+Number(n).toLocaleString('es-DO',{minimumFractionDigits:2,maximumFractionDigits:2});}
@@ -794,6 +901,7 @@ V.settings=()=>{
       <div class="fonts">${FONTS.map(f=>`<button aria-pressed="${f.id===fontId}" style="font-family:${f.body}" onclick="setFont('${f.id}')"><span class="fa">Ahorro 123</span><span class="fn">${esc(f.name)}</span></button>`).join('')}</div>
       <p class="muted" style="margin:10px 0 0">${esc(FONTS.find(f=>f.id===fontId).lic)}</p>
     </div>
+    ${cuentaCard()}
     <div class="card">
       <h3>Copia de seguridad</h3>
       <p class="muted" style="margin:8px 0 0">Esta app no tiene cuenta, así que tus datos viven en este navegador. Copia tus datos para llevarlos a otro navegador o teléfono.</p>
@@ -844,6 +952,7 @@ function render(){
 }
 (function init(){
   applyStyle();applyFont();
+  if(sb) sb.auth.getSession().then(({data})=>{if(data&&data.session){sbUser=data.session.user;cloudPull().then(()=>render());}}).catch(()=>{});
   if(!state.settings.welcomed){view={name:'welcome',arg:null};draft={name:state.profile.name,photo:state.profile.photo};}
   render();maybeNotify();
   try{matchMedia('(prefers-color-scheme: dark)').addEventListener('change',()=>{if(state.settings.mode==='auto'){applyStyle();render();}});}catch(e){}
