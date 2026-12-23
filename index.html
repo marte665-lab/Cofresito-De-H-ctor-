@@ -297,7 +297,7 @@ const SB_URL='https://hjwbgizabxkpyvlmjnmc.supabase.co';
 const SB_KEY='sb_publishable_01laPCbCEQohmxgoZ9ue8g_Hfy1LdR2';
 const SB_OK=!!(window.supabase&&window.supabase.createClient);
 const sb=SB_OK?window.supabase.createClient(SB_URL,SB_KEY):null;
-let sbUser=null, cloudBusy=false, cloudPending=false, cloudTimer=null, cloudStatus='';
+let sbUser=null, cloudBusy=false, cloudPending=false, cloudTimer=null, cloudStatus='', recoveryMode=false;
 const UUID_RE=/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 function newUUID(){
   if(window.crypto&&crypto.randomUUID) return crypto.randomUUID();
@@ -370,6 +370,25 @@ async function cuentaEntrar(signup){
   await cloudPull();render();
   note('Sesión iniciada. Tus planes se sincronizan con tu cuenta.');
 }
+async function cuentaOlvide(){
+  if(!sb) return note('No hay conexión con la nube. Revisa tu internet y recarga la página.');
+  const email=txt('au-email');
+  if(!email) return note('Escribe el correo de tu cuenta.');
+  const {error}=await sb.auth.resetPasswordForEmail(email,{redirectTo:location.href.split('#')[0]});
+  if(error) return note(traduceError(error.message));
+  note('Si el correo existe, te enviamos un enlace para cambiar la contraseña.');
+}
+async function cuentaNuevaClave(){
+  if(!sb) return;
+  const pass=document.getElementById('au-new')?.value||'';
+  if(pass.length<6) return note('La contraseña debe tener al menos 6 caracteres.');
+  const {error}=await sb.auth.updateUser({password:pass});
+  if(error) return note(traduceError(error.message));
+  recoveryMode=false;
+  history.replaceState(null,'',location.pathname+location.search);
+  render();
+  note('Contraseña cambiada. Ya puede usar su cuenta.');
+}
 async function cuentaSalir(){
   if(sb) await sb.auth.signOut();
   sbUser=null;cloudStatus='';render();
@@ -382,6 +401,12 @@ async function cuentaSincronizar(){
 }
 function cuentaCard(){
   if(!SB_OK) return `<div class="card"><h3>Cuenta</h3><p class="muted" style="margin:8px 0 0">Sin conexión con la nube. Revisa tu internet y recarga la página. Mientras tanto, tus datos se guardan en este navegador.</p></div>`;
+  if(recoveryMode) return `<div class="card">
+      <h3>Nueva contraseña</h3>
+      <p class="muted" style="margin:8px 0 0">Escriba la contraseña nueva para su cuenta.</p>
+      <label style="margin-top:12px">Contraseña nueva<input id="au-new" type="password" autocomplete="new-password" placeholder="Mínimo 6 caracteres"></label>
+      <div class="actions"><button onclick="cuentaNuevaClave()">Guardar contraseña</button></div>
+    </div>`;
   if(sbUser) return `<div class="card">
       <h3>Cuenta</h3>
       <p style="margin:8px 0 0">Conectado como <strong>${esc(sbUser.email||'')}</strong></p>
@@ -394,6 +419,7 @@ function cuentaCard(){
       <label style="margin-top:12px">Correo<input id="au-email" type="email" autocomplete="email" placeholder="tu@correo.com"></label>
       <label>Contraseña<input id="au-pass" type="password" autocomplete="current-password" placeholder="Mínimo 6 caracteres"></label>
       <div class="actions"><button onclick="cuentaEntrar(false)">Entrar</button><button class="ghost" onclick="cuentaEntrar(true)">Crear cuenta</button></div>
+      <div class="actions"><button class="ghost" onclick="cuentaOlvide()">Olvidé mi contraseña</button></div>
     </div>`;
 }
 
@@ -952,6 +978,9 @@ function render(){
 }
 (function init(){
   applyStyle();applyFont();
+  if(sb) sb.auth.onAuthStateChange((ev,session)=>{
+    if(ev==='PASSWORD_RECOVERY'){recoveryMode=true;if(session) sbUser=session.user;go('settings');}
+  });
   if(sb) sb.auth.getSession().then(({data})=>{if(data&&data.session){sbUser=data.session.user;cloudPull().then(()=>render());}}).catch(()=>{});
   if(!state.settings.welcomed){view={name:'welcome',arg:null};draft={name:state.profile.name,photo:state.profile.photo};}
   render();maybeNotify();
