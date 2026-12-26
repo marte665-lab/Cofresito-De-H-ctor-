@@ -869,6 +869,33 @@ function askDelete(pid){
   else{armedDel=pid;render();}
 }
 
+/* Compartir: enlace fijo de la app y código QR con logo y nombre */
+const APP_URL='https://marte665-lab.github.io/Cofresito-De-H-ctor-/';
+function shareCard(){
+  return `<div class="card">
+      <h3>Compartir la app</h3>
+      <p class="muted" style="margin:8px 0 0">Comparte el enlace o muestra el código QR para que otra persona abra Cofrecito en su teléfono.</p>
+      <img src="qr-cofrecito.png" alt="Código QR de Cofrecito de metas" style="display:block;width:100%;max-width:260px;margin:14px auto;border-radius:12px">
+      <div class="actions">
+        <button onclick="shareApp()">Compartir</button>
+        <button class="ghost" onclick="copyAppLink()">Copiar enlace</button>
+        <a class="ghost" href="qr-cofrecito.png" download="qr-cofrecito.png" style="display:inline-flex;align-items:center;padding:0 14px;border-radius:10px;text-decoration:none">Descargar QR</a>
+      </div>
+      <p class="muted num" style="margin:10px 0 0;word-break:break-all">${esc(APP_URL)}</p>
+    </div>`;
+}
+async function copyAppLink(){
+  try{await navigator.clipboard.writeText(APP_URL);note('Enlace copiado.');}
+  catch(e){note('Copia este enlace: '+APP_URL);}
+}
+async function shareApp(){
+  if(navigator.share){
+    try{await navigator.share({title:'Cofrecito de metas',text:'Planes de ahorro para adultos y niños.',url:APP_URL});return;}
+    catch(e){if(e&&e.name==='AbortError')return;}
+  }
+  copyAppLink();
+}
+
 /* Copia de seguridad: sin descargas, la copia se copia o se pega */
 function backupText(){return JSON.stringify({app:'cofrecito',version:TPL_VER,state},null,2);}
 async function copyBackup(){
@@ -936,6 +963,7 @@ V.settings=()=>{
       <p class="muted" style="margin:10px 0 0">${esc(FONTS.find(f=>f.id===fontId).lic)}</p>
     </div>
     ${cuentaCard()}
+    ${shareCard()}
     <div class="card">
       <h3>Copia de seguridad</h3>
       <p class="muted" style="margin:8px 0 0">Esta app no tiene cuenta, así que tus datos viven en este navegador. Copia tus datos para llevarlos a otro navegador o teléfono.</p>
